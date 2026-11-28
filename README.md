@@ -203,6 +203,8 @@ in OneDrive. Use **Dry run** first to see what would happen.
 | `TZ` | `Europe/Zurich` | Timezone for the timestamps in the UI |
 | `ADMIN_PASSWORD` | unset | Overwrites the web UI password on start, see below |
 | `FIX_PERMISSIONS` | `true` | Repair ownership drift on start |
+| `TRUSTED_PROXIES` | unset | Address or CIDR of a reverse proxy whose `X-Forwarded-*` headers are trusted. Set it behind a proxy, otherwise the sign-in throttle sees one client and the session cookie never gets `Secure` |
+| `COOKIE_SECURE` | `auto` | `auto` marks the session cookie `Secure` when the request arrived over HTTPS (directly or via a trusted proxy), so plain HTTP in the LAN keeps working; `true` always, for stations reachable only through HTTPS; `false` never |
 
 ### Files over an SMB share
 
@@ -259,6 +261,13 @@ version. Behaviour of this client version worth knowing:
   config file is validated in one place (`src/validate.js`), which also rejects
   the quotes and newlines that would let a value inject extra client settings.
 - Refresh tokens live in `/config` at `0600` and never leave the container.
+  The client writes them that way; a start-up pass restricts token files that
+  arrived with a wider mode (older client, restored backup) back to `0600`. They
+  are plain text, as the client stores them: whoever copies `/config` holds
+  lasting access to the accounts until the sign-in is revoked in Entra ID. Keep
+  appdata backups encrypted and do not share `appdata` over SMB.
+- The password change is throttled together with the sign-in: wrong current
+  passwords count against the same per-address lockout.
 - The station never sees your Microsoft password: you sign in on Microsoft's
   pages and only the resulting authorisation code passes through the UI.
 

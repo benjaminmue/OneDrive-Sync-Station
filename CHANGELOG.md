@@ -8,6 +8,22 @@ Every published image carries a version. The header of the web UI shows it
 together with the commit the image was built from, so it is always possible to
 tell which build is running.
 
+## [Unreleased]
+
+### Security
+
+- The session cookie carries `Secure` when the station is reached over HTTPS,
+  directly or through a proxy named in `TRUSTED_PROXIES`. New variable
+  `COOKIE_SECURE` (`auto` by default, `true`, `false`); plain HTTP in the LAN
+  is unaffected.
+- `/api/change-password` is throttled with the same per-address lockout as the
+  sign-in, sharing its bucket.
+- Refresh token files with a mode wider than `0600` are restricted on start.
+- Runtime image runs `apt-get upgrade`, base images are pinned by digest, and
+  published images are built without cache. CI scans the image with Trivy
+  (HIGH and CRITICAL with a fix fail the build).
+- GitHub Actions pinned to commit SHAs, gitleaks download verified by SHA-256.
+
 ## [0.8.3] - 2026-11-26
 
 ### Changed

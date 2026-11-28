@@ -89,11 +89,33 @@ function pruneSessions() {
 }
 
 /**
+ * Whether the session cookie gets the Secure flag.
+ *
+ * COOKIE_SECURE=auto (the default) sets it whenever the request reached the
+ * station over HTTPS. request.protocol follows X-Forwarded-Proto only from the
+ * addresses in TRUSTED_PROXIES, so behind a TLS proxy that variable decides,
+ * and a plain HTTP visit in the LAN keeps working: a Secure cookie would never
+ * be sent back over http and the UI could not sign in at all.
+ * COOKIE_SECURE=true forces the flag for stations reachable only through
+ * HTTPS, false never sets it. Any other value counts as auto.
+ *
+ * @param {import("fastify").FastifyRequest} request Incoming request.
+ * @returns {boolean} True when the cookie must be Secure.
+ */
+export function cookieSecure(request) {
+  const mode = String(process.env.COOKIE_SECURE ?? "auto").trim().toLowerCase();
+  if (mode === "true") return true;
+  if (mode === "false") return false;
+  return request.protocol === "https";
+}
+
+/**
  * Start a session and set the signed session cookie.
+ * @param {import("fastify").FastifyRequest} request Request that proved the password.
  * @param {import("fastify").FastifyReply} reply Reply to set the cookie on.
  * @returns {string} The new session id.
  */
-export function createSession(reply) {
+export function createSession(request, reply) {
   pruneSessions();
   const id = randomBytes(24).toString("hex");
   sessions.set(id, Date.now() + SESSION_MAX_AGE_MS);
@@ -101,6 +123,7 @@ export function createSession(reply) {
     path: "/",
     httpOnly: true,
     sameSite: "lax",
+    secure: cookieSecure(request),
     signed: true,
     maxAge: SESSION_MAX_AGE_SECONDS,
   });
