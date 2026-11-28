@@ -10,6 +10,19 @@ tell which build is running.
 
 ## [Unreleased]
 
+### Fixed
+
+- An account whose refresh token is not empty but refused by Microsoft is
+  stopped and shown as "Sign-in required" instead of restarting into the same
+  refusal. The client reports such a token with a `--reauth` error and exits,
+  which the station did not recognise.
+- Signing in again works for such an account. Every sign-in now passes
+  `--reauth`, so the client discards the old token and asks for a new sign-in
+  instead of redeeming the refused one and exiting before it offers a link or
+  a code.
+- "Hide routine lines" also hides the client's "Including file" and
+  "Including path ... included by sync_list config" confirmations.
+
 ### Security
 
 - The session cookie carries `Secure` when the station is reached over HTTPS,

@@ -54,9 +54,14 @@ const STARTUP_GRACE_MS = 20_000;
  * output chunks is still caught a few seconds later. Anchored to whole lines
  * as the client writes them: a synced file may be named after any of these
  * phrases, and its path in an ordinary log line must not stop a healthy client.
+ *
+ * A token that is not empty but refused by Microsoft takes a different path:
+ * the client prints one of the "--reauth" errors of its
+ * handleClientUnauthorised() and exits. Restarting cannot help either, so it
+ * is treated the same way.
  */
 const SIGN_IN_PROMPT =
-  /^(?:RefreshToken file exists but is empty: |Please authorise this application by visiting the following |\[\d+m \d+s remaining\] Still pending authorisation \.\.\.$)/;
+  /^(?:RefreshToken file exists but is empty: |Please authorise this application by visiting the following |\[\d+m \d+s remaining\] Still pending authorisation \.\.\.$|ERROR: (?:You will need to issue a --reauth |Check your configuration as (?:your existing refresh_token generated an invalid request|it may be invalid|your refresh_token may be empty or invalid)\. You (?:may|will) need to issue a --reauth ))/;
 
 /** Longer than any prompt line; a partial line beyond this is not one. */
 const MAX_PROMPT_LINE = 4096;
@@ -304,7 +309,11 @@ function spawnClient(instance) {
     const isPrompt = promptLineWatcher();
     stream.on("data", (chunk) => {
       record(instance.id, chunk);
-      if (isPrompt(chunk) && state.child === child && !state.signInRequired) signInLost(instance.id);
+      // A client refusing its token prints the error and exits at once, so
+      // the last output can arrive after the exit was handled and a restart
+      // armed. With no newer process running it is still this client's word.
+      const current = state.child === child || state.child === null;
+      if (isPrompt(chunk) && current && !state.signInRequired) signInLost(instance.id);
     });
   };
   watch(child.stdout);

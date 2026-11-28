@@ -209,8 +209,8 @@ export const en = {
   "logs.jump": "Jump to latest",
   "logs.hideRoutine": "Hide routine lines",
   "logs.hideRoutineHint":
-    "A sync with a folder selection reports every remote item it leaves alone, " +
-    "and each check of the local data confirms every unchanged file and folder " +
+    "A sync with a folder selection reports every remote item it leaves alone " +
+    "and every item it includes, and each check of the local data confirms every unchanged file and folder " +
     "on two lines. That is normal, and on a large account it buries everything " +
     "else, so those lines are hidden by default. Files on this server that are " +
     "being left behind, and items that did change, are never hidden.",
