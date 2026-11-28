@@ -12,6 +12,11 @@ tell which build is running.
 
 ### Added
 
+- Client output is also written to disk, per account in
+  `/config/instances/<account>/logs/client.log`, rotated at 5 MB with three
+  files kept (at most 15 MB per account). Files are `0600`, the directory
+  `0700`. The log view in the UI still reads the in-memory buffer.
+
 - The account card shows what the running client reports in its
   `monitor-status.json`: syncing, idle with the time of the last successful
   sync, or the result of a failed cycle, plus failed downloads and uploads.

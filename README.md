@@ -225,6 +225,7 @@ the variable again. The old password is replaced and all sessions are dropped.
   settings.json              web UI password hash, cookie secret
   instances.json             the account registry
   instances/<account>/       client config, sync_list, refresh token, item database
+  instances/<account>/logs/  client output: client.log, .1, .2, rotated at 5 MB
   auth/                      scratch files for a sign-in in progress
 /data
   <account>/                 synced files, nothing else
@@ -326,6 +327,7 @@ Microsoft account or a container.
 | `src/discovery.js` | Folder listing runs: Graph first, a client dry run as fallback |
 | `src/foldertree.js` | Folder list, merged from every source that knows one |
 | `src/validate.js` | All input validation |
+| `src/logfile.js` | Client output on disk, rotated by size |
 
 ## Known gaps
 
@@ -336,8 +338,6 @@ Honest list of what is missing or rough, rather than finding out the hard way:
 - **Folders inside shared folders are not listed.** A folder shared into the
   account appears in the list and can be selected, its subfolders live on the
   owner's drive and have to be added as rules by hand.
-- **No log rotation.** The client's output is held in memory per account and
-  capped by line count, but nothing is written to disk in a rotated form yet.
 - **One pair of eyes.** No independent review has happened yet.
 
 ## Credits
