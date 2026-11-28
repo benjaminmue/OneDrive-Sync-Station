@@ -249,8 +249,11 @@ version. Behaviour of this client version worth knowing:
 - **Brackets in skip rules are literal.** In `skip_file` and `skip_dir`, the
   characters `[ ] { } ^ $` now match themselves, so `Photos [2023]` excludes
   exactly that folder. Earlier versions read them as regular expression syntax.
-- **Status file.** Each account directory now holds a `monitor-status.json`
-  written by the client. The station does not read it yet.
+- **Status file.** Each account directory holds a `monitor-status.json`
+  written by the client. The account card shows it as one line (syncing, idle
+  or the result of a failed cycle, plus failed items), but only while the file
+  was written by the client process the station is running right now: the
+  client leaves the file behind when it is killed.
 
 ## Security
 
@@ -316,6 +319,7 @@ Microsoft account or a container.
 | `src/server.js` | Process entry: startup, shutdown, password recovery |
 | `src/instances.js` | Account registry, directory layout, client config rendering |
 | `src/supervisor.js` | Child process lifecycle, restart backoff, log buffers |
+| `src/monitorstatus.js` | The client's `monitor-status.json`, checked against the running process |
 | `src/authflow.js` | File based Microsoft sign-in handshake |
 | `src/onedrive.js` | Client command wrapper and output parsing |
 | `src/synclist.js` | Folder selection file |

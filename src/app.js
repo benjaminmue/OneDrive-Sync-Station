@@ -35,6 +35,7 @@ import * as synclist from "./synclist.js";
 import * as foldertree from "./foldertree.js";
 import * as permissions from "./permissions.js";
 import * as discovery from "./discovery.js";
+import { readMonitorStatus } from "./monitorstatus.js";
 import * as ratelimit from "./ratelimit.js";
 import * as validate from "./validate.js";
 import { ValidationError } from "./validate.js";
@@ -266,10 +267,21 @@ export async function createApp() {
 
   // --- Instances ------------------------------------------------------------
 
+  /**
+   * Supervisor state of an instance plus the client's own status file, which is
+   * only passed on when it belongs to the process running right now.
+   * @param {string} id Instance id.
+   * @returns {{runtime: object, monitor: object|null}} Both, for the instance record.
+   */
+  const runtimeOf = (id) => {
+    const runtime = supervisor.status(id);
+    return { runtime, monitor: readMonitorStatus(id, runtime) };
+  };
+
   app.get("/api/instances", async () =>
     instances.listInstances().map((instance) => ({
       ...instances.describeInstance(instance),
-      runtime: supervisor.status(instance.id),
+      ...runtimeOf(instance.id),
       discovering: discovery.isRunning(instance.id),
       // The card shows a waiting state for it, so the list has to carry it too.
       signInPending: authflow.isPending(instance.id),
@@ -288,7 +300,7 @@ export async function createApp() {
     const instance = instanceFromRequest(request);
     return {
       ...instances.describeInstance(instance),
-      runtime: supervisor.status(instance.id),
+      ...runtimeOf(instance.id),
       signInPending: authflow.isPending(instance.id),
       discovering: discovery.isRunning(instance.id),
     };
