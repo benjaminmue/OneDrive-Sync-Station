@@ -10,6 +10,16 @@ tell which build is running.
 
 ## [Unreleased]
 
+### Added
+
+- The account card shows what the running client reports in its
+  `monitor-status.json`: syncing, idle with the time of the last successful
+  sync, or the result of a failed cycle, plus failed downloads and uploads.
+  The file is only used when its pid is the station's own child process and it
+  was written after that child started, and an idle or degraded status older
+  than three monitor intervals is ignored, because the client leaves the file
+  behind when it is killed. The cards refresh every 30 seconds.
+
 ### Security
 
 - The session cookie carries `Secure` when the station is reached over HTTPS,
