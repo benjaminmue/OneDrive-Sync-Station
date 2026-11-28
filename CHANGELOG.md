@@ -10,6 +10,20 @@ tell which build is running.
 
 ## [Unreleased]
 
+### Added
+
+- Client output is also written to disk, per account in
+  `/config/instances/<account>/logs/client.log`, rotated at 5 MB with three
+  files kept (at most 15 MB per account). Files are `0600`, the directory
+  `0700`. The log view in the UI still reads the in-memory buffer.
+- The account card shows what the running client reports in its
+  `monitor-status.json`: syncing, idle with the time of the last successful
+  sync, or the result of a failed cycle, plus failed downloads and uploads.
+  The file is only used when its pid is the station's own child process and it
+  was written after that child started, and an idle or degraded status older
+  than three monitor intervals is ignored, because the client leaves the file
+  behind when it is killed. The cards refresh every 30 seconds.
+
 ### Fixed
 
 - An account whose refresh token is not empty but refused by Microsoft is

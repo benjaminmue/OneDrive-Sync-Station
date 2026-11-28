@@ -16,6 +16,7 @@
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { createRingBuffer } from "./ringbuffer.js";
+import { appendLogFile, closeLogFile } from "./logfile.js";
 import { baseArgs, clientCommand } from "./onedrive.js";
 import { localTimestamp } from "./time.js";
 import { log } from "./logger.js";
@@ -183,7 +184,8 @@ function runnerFor(id) {
  * The chunk is split into lines and timestamped here, so the live stream and
  * the buffered log the UI fetches on open carry exactly the same shape. Sending
  * the raw chunk instead would give subscribers multi-line blobs without a
- * timestamp, and the two views would not line up.
+ * timestamp, and the two views would not line up. The same lines go to the
+ * rotated log file on disk, which outlives the buffer and the container.
  *
  * @param {string} id Instance id.
  * @param {string} chunk Raw client output, possibly several lines.
@@ -194,12 +196,15 @@ function record(id, chunk) {
   for (const match of String(chunk).matchAll(LOCAL_SKIP_LINE)) {
     if (state.localSkips.size < MAX_LOCAL_SKIPS) state.localSkips.add(match[1]);
   }
+  let text = "";
   for (const line of String(chunk).split(/\r?\n/)) {
     if (!line) continue;
     const entry = { ts: localTimestamp(), line };
     state.buffer.pushEntry(entry);
     events.emit("log", { id, ...entry });
+    text += `${entry.ts} ${line}\n`;
   }
+  appendLogFile(id, text);
 }
 
 /**
@@ -642,6 +647,7 @@ export function forget(id) {
   clearTimer(state, "killTimer");
   releaseExitWaiters(state);
   state.buffer.clear();
+  closeLogFile(id);
   runners.delete(id);
 }
 

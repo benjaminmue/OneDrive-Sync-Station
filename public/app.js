@@ -103,6 +103,14 @@ export const en = {
   "status.resyncQueued": "resync queued",
   "status.exitCode": "exit code {code}",
   "status.exitSignal": "signal {signal}",
+  "monitor.starting": "Client is starting up",
+  "monitor.syncing": "Syncing, cycle started {ago} ago",
+  "monitor.syncingNow": "Syncing",
+  "monitor.idle": "Idle, last successful sync {ago} ago",
+  "monitor.idleNever": "Idle, no successful sync yet",
+  "monitor.degraded": "Last cycle {ago} ago ended with: {result}",
+  "monitor.failures": "Failed items in the last cycle: {download} download, {upload} upload",
+  "monitor.unreachable": "Microsoft is not reachable",
   "account.failingAlert":
     "The sync client keeps exiting right after start ({n} attempts, last {exit}). " +
     "It is retried automatically with increasing delay, check the log.",
@@ -877,6 +885,53 @@ function statusFor(instance) {
 // --- Card summary -----------------------------------------------------------
 
 /**
+ * One line from the client's own status file: what the running client is doing
+ * and how its last cycle went. The server only passes the file on when it
+ * belongs to the running process, so null simply means there is nothing to say.
+ * @param {object|null} monitor The instance's monitor status.
+ * @returns {HTMLElement|null} The line, or null.
+ */
+function monitorLine(monitor) {
+  if (!monitor) return null;
+  const ago = (ms) => formatDuration(Date.now() - ms);
+  const parts = [];
+  let warn = false;
+  if (monitor.state === "syncing") {
+    parts.push(
+      monitor.cycleStartedAt
+        ? t("monitor.syncing", { ago: ago(monitor.cycleStartedAt) })
+        : t("monitor.syncingNow")
+    );
+  } else if (monitor.state === "idle") {
+    parts.push(
+      monitor.lastSuccessAt
+        ? t("monitor.idle", { ago: ago(monitor.lastSuccessAt) })
+        : t("monitor.idleNever")
+    );
+  } else if (monitor.state === "degraded" && monitor.lastCycle) {
+    warn = true;
+    parts.push(
+      t("monitor.degraded", {
+        ago: ago(monitor.lastCycle.completedAt),
+        result: monitor.lastCycle.result.replaceAll("_", " "),
+      })
+    );
+  } else {
+    parts.push(t("monitor.starting"));
+  }
+  if (monitor.reachable === false) {
+    warn = true;
+    parts.push(t("monitor.unreachable"));
+  }
+  const { download, upload } = monitor.failures;
+  if (download || upload) {
+    warn = true;
+    parts.push(t("monitor.failures", { download, upload }));
+  }
+  return el("p", { text: parts.join(" · "), className: `acc-monitor${warn ? " warn" : ""}` });
+}
+
+/**
  * Rebuild the summary region of a card from the latest instance record.
  * Never touches the panels region (see the rendering model note on top).
  * @param {{root: HTMLElement, summary: HTMLElement, open: string|null}} card Card handle.
@@ -913,6 +968,9 @@ function updateSummary(card, instance) {
     meta.append(el("span", { text: t("status.resyncQueued"), className: "chip resync" }));
   }
   summary.append(meta);
+
+  const monitor = monitorLine(instance.monitor);
+  if (monitor) summary.append(monitor);
 
   // Failure states must be visible without opening anything.
   if (status.alert) {
@@ -2405,6 +2463,12 @@ function initAuthForms() {
 /** @type {EventSource|null} */
 let eventSource = null;
 
+/** How often the cards are refreshed without an event. */
+const PERIODIC_REFRESH_MS = 30_000;
+
+/** @type {ReturnType<typeof setInterval>|null} */
+let periodicRefresh = null;
+
 /**
  * Subscribe to server-sent events: log lines feed open log panels, state
  * changes trigger a (debounced) summary refresh. Started when the main view
@@ -2422,6 +2486,9 @@ function startEventStream() {
   eventSource.addEventListener("error", () => setLiveState(false)); // EventSource reconnects on its own
   eventSource.addEventListener("log", (event) => appendLogLine(JSON.parse(event.data)));
   eventSource.addEventListener("state", () => scheduleRefresh());
+  // The client's status file changes with every sync cycle, which raises no
+  // event here, and the uptime on the pill keeps counting as well.
+  periodicRefresh = setInterval(scheduleRefresh, PERIODIC_REFRESH_MS);
 
   // A finished discovery is what fills the folder list. Without reacting to it,
   // the panel keeps saying "no list yet" until someone thinks to press reload.
@@ -2440,6 +2507,8 @@ function stopEventStream() {
     eventSource.close();
     eventSource = null;
   }
+  clearInterval(periodicRefresh);
+  periodicRefresh = null;
   $("live").hidden = true;
 }
 
