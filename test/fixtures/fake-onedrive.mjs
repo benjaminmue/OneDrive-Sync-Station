@@ -13,8 +13,12 @@
 //   FAKE_RESYNC_EXIT=n   exit code for a resync demand (78 default, 126 = v2.5.11)
 //   FAKE_SIGNIN_PROMPT=1 monitor mode finds an empty token and waits for a device code
 //   FAKE_PROMPT_NAMED_FILE=1 monitor mode mentions files named after that prompt
+//
+// A refresh token reading "rejected-by-microsoft" stands for a token that is
+// not empty but refused by Microsoft: every command that needs the account
+// fails as the real client does, unless --reauth removed the token first.
 
-import { writeFileSync, existsSync, readFileSync, mkdirSync } from "node:fs";
+import { writeFileSync, existsSync, readFileSync, mkdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 
 const argv = process.argv.slice(2);
@@ -43,6 +47,28 @@ const RESYNC_EXIT = Number(process.env.FAKE_RESYNC_EXIT || 78);
 if (has("--version")) {
   process.stdout.write("onedrive v2.5.12-fake\n");
   process.exit(0);
+}
+
+// --reauth: the real client deletes the saved token before anything else and
+// then signs in as if there had never been one.
+if (has("--reauth") && confDir) rmSync(join(confDir, "refresh_token"), { force: true });
+
+// Worded as the real client's handleClientUnauthorised() after an HTTP 400 on
+// the token endpoint, followed by its forceExit().
+const tokenFile = confDir ? join(confDir, "refresh_token") : null;
+if (
+  tokenFile &&
+  existsSync(tokenFile) &&
+  readFileSync(tokenFile, "utf8").trim() === "rejected-by-microsoft" &&
+  !has("--display-config") &&
+  !has("--logout")
+) {
+  console.log("");
+  console.log("AADSTS70000: The provided value for the 'refresh_token' is not valid.");
+  console.log("");
+  console.log("ERROR: You will need to issue a --reauth and re-authorise this client to obtain a fresh auth token.");
+  console.log("");
+  process.exit(1);
 }
 
 // The file based sign-in: write the authorisation URL, wait for the response

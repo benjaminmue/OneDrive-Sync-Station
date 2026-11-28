@@ -78,3 +78,14 @@ test("the live filter and the buffered filter agree", () => {
   const live = sample.flatMap((e) => filter(e));
   assert.deepEqual(linesOf(live), linesOf(hideRoutine(sample)));
 });
+
+test("inclusion confirmations are routine, in both filters", () => {
+  const sample = entries(
+    "Including file - included by sync_list config: Photos/2026/a.jpg",
+    "Including path - included by sync_list config: Photos/2026",
+    "Downloading file: Photos/2026/b.jpg ... done"
+  );
+  assert.deepEqual(linesOf(hideRoutine(sample)), ["Downloading file: Photos/2026/b.jpg ... done"]);
+  const filter = routineLineFilter();
+  assert.deepEqual(linesOf(sample.flatMap((e) => filter(e))), linesOf(hideRoutine(sample)));
+});

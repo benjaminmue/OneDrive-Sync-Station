@@ -16,7 +16,6 @@ tell which build is running.
   `/config/instances/<account>/logs/client.log`, rotated at 5 MB with three
   files kept (at most 15 MB per account). Files are `0600`, the directory
   `0700`. The log view in the UI still reads the in-memory buffer.
-
 - The account card shows what the running client reports in its
   `monitor-status.json`: syncing, idle with the time of the last successful
   sync, or the result of a failed cycle, plus failed downloads and uploads.
@@ -24,6 +23,19 @@ tell which build is running.
   was written after that child started, and an idle or degraded status older
   than three monitor intervals is ignored, because the client leaves the file
   behind when it is killed. The cards refresh every 30 seconds.
+
+### Fixed
+
+- An account whose refresh token is not empty but refused by Microsoft is
+  stopped and shown as "Sign-in required" instead of restarting into the same
+  refusal. The client reports such a token with a `--reauth` error and exits,
+  which the station did not recognise.
+- Signing in again works for such an account. Every sign-in now passes
+  `--reauth`, so the client discards the old token and asks for a new sign-in
+  instead of redeeming the refused one and exiting before it offers a link or
+  a code.
+- "Hide routine lines" also hides the client's "Including file" and
+  "Including path ... included by sync_list config" confirmations.
 
 ### Security
 

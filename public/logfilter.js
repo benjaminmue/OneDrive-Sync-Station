@@ -1,9 +1,9 @@
 // Which client log lines the log view hides while "hide routine lines" is on.
 //
-// Kept apart from app.js so the rules can be tested without a browser. Two
+// Kept apart from app.js so the rules can be tested without a browser. Three
 // kinds of line are routine: remote items the folder selection leaves alone,
-// and the client's integrity check confirming, item by item, that nothing
-// changed. The check prints a "Processing: <path>" line and its verdict on the
+// items it confirms as included, and the client's integrity check confirming,
+// item by item, that nothing changed. The check prints a "Processing: <path>" line and its verdict on the
 // next line; only a pair whose verdict is "has not changed" is hidden, so a
 // processed item that did change keeps both lines.
 
@@ -21,6 +21,18 @@ const UNCHANGED = /^The (?:file|directory) has not changed$/;
  */
 export function isSkipNoise(line) {
   return line.includes("Skipping path - ");
+}
+
+/**
+ * Whether a log line confirms that the folder selection includes an item.
+ *
+ * The counterpart of the skip lines, printed once per selected file and folder
+ * on every scan, and just as uninformative.
+ * @param {string} line A log line.
+ * @returns {boolean} True when the line is an inclusion confirmation.
+ */
+function isIncludeNoise(line) {
+  return /Including (?:file|path) - included by sync_list config: /.test(line);
 }
 
 /**
@@ -42,7 +54,7 @@ export function hideRoutine(entries) {
   const kept = [];
   for (let i = 0; i < entries.length; i++) {
     const line = entries[i].line;
-    if (isSkipNoise(line) || isUnchanged(line)) continue;
+    if (isSkipNoise(line) || isIncludeNoise(line) || isUnchanged(line)) continue;
     if (PROCESSING.test(line) && i + 1 < entries.length && isUnchanged(entries[i + 1].line)) {
       i++;
       continue;
@@ -69,7 +81,7 @@ export function routineLineFilter() {
       if (isUnchanged(entry.line)) return out;
       out.push(previous);
     }
-    if (isSkipNoise(entry.line) || isUnchanged(entry.line)) return out;
+    if (isSkipNoise(entry.line) || isIncludeNoise(entry.line) || isUnchanged(entry.line)) return out;
     if (PROCESSING.test(entry.line)) {
       held = entry;
       return out;
