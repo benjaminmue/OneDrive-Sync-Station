@@ -92,6 +92,8 @@ let unrendered;
 try {
   loadSettings();
   unrendered = instances.renderAllClientConfigs();
+  const tightened = instances.tightenTokenModes();
+  if (tightened) log.info("refresh token modes restricted to 0600", { count: tightened });
   // Before anything starts: an account left without its selection by an
   // interrupted dry run would otherwise sync the whole drive.
   for (const instance of instances.listInstances()) discovery.recoverSelection(instance);

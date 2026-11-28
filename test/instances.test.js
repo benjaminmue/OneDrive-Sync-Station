@@ -3,7 +3,7 @@
 
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { bootstrap } from "./helpers.mjs";
 
@@ -195,4 +195,29 @@ test("an empty refresh token does not count as signed in", () => {
   assert.equal(env.instances.isAuthenticated(instance), false, "whitespace only");
   writeFileSync(token, "token\n");
   assert.equal(env.instances.isAuthenticated(instance), true, "a token");
+});
+
+test("refresh tokens readable beyond their owner are restricted at start-up", () => {
+  // Earlier cases in this file leave tokens of their own behind; settle them first.
+  env.instances.tightenTokenModes();
+  const instance = env.instances.createInstance({ name: "Token Modes", type: "business" });
+  const token = env.instances.refreshTokenPath(instance);
+  writeFileSync(token, "token\n");
+  chmodSync(token, 0o664);
+
+  assert.equal(env.instances.tightenTokenModes(), 1);
+  assert.equal(statSync(token).mode & 0o777, 0o600);
+  // Already private: nothing to do on the next start.
+  assert.equal(env.instances.tightenTokenModes(), 0);
+});
+
+test("the token pass never follows a symbolic link", () => {
+  const instance = env.instances.createInstance({ name: "Token Link", type: "business" });
+  const outside = join(env.root, "outside-token");
+  writeFileSync(outside, "not a token\n");
+  chmodSync(outside, 0o644);
+  symlinkSync(outside, env.instances.refreshTokenPath(instance));
+
+  env.instances.tightenTokenModes();
+  assert.equal(statSync(outside).mode & 0o777, 0o644);
 });

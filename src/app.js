@@ -54,6 +54,31 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const SSE_BACKPRESSURE_LIMIT_BYTES = 1024 * 1024;
 
 /**
+ * Throttle state of the client for the routes that verify the web UI password.
+ * Sign-in and password change share one bucket per address, so failures on one
+ * route count against the other and switching routes buys no extra attempts.
+ * @param {import("fastify").FastifyRequest} request Incoming request.
+ * @returns {{client: string, retryAfter: number}} Throttle key; retryAfter is
+ *   the lockout in seconds, 0 when the attempt may proceed.
+ */
+function passwordThrottle(request) {
+  const client = request.ip || "unknown";
+  const gate = ratelimit.check(client);
+  return { client, retryAfter: gate.allowed ? 0 : gate.retryAfterSeconds };
+}
+
+/**
+ * Answer a locked-out password attempt.
+ * @param {import("fastify").FastifyReply} reply Reply to send.
+ * @param {number} retryAfter Seconds until the next attempt is allowed.
+ * @returns {import("fastify").FastifyReply} The sent reply.
+ */
+function sendLockedOut(reply, retryAfter) {
+  reply.header("Retry-After", String(retryAfter));
+  return reply.code(429).send({ error: "too-many-attempts", retryAfter });
+}
+
+/**
  * Build the Fastify application with all routes registered.
  * @returns {Promise<import("fastify").FastifyInstance>} The ready application.
  */
@@ -188,7 +213,7 @@ export async function createApp() {
       return reply.code(409).send({ error: "already-configured" });
     }
     saveSettings({ guiPasswordHash: hash });
-    createSession(reply);
+    createSession(request, reply);
     log.info("web ui password set");
     return { ok: true };
   });
@@ -197,12 +222,8 @@ export async function createApp() {
     // Throttled per client: this route is reachable without a session and does
     // deliberately expensive work, so it is both the place to guess passwords
     // and the cheapest way to keep the station busy.
-    const client = request.ip || "unknown";
-    const gate = ratelimit.check(client);
-    if (!gate.allowed) {
-      reply.header("Retry-After", String(gate.retryAfterSeconds));
-      return reply.code(429).send({ error: "too-many-attempts", retryAfter: gate.retryAfterSeconds });
-    }
+    const { client, retryAfter } = passwordThrottle(request);
+    if (retryAfter) return sendLockedOut(reply, retryAfter);
 
     const settings = loadSettings();
     if (!(await verifyPassword(request.body?.password, settings.guiPasswordHash))) {
@@ -210,7 +231,7 @@ export async function createApp() {
       return reply.code(401).send({ error: "invalid-password" });
     }
     ratelimit.recordSuccess(client);
-    createSession(reply);
+    createSession(request, reply);
     return { ok: true };
   });
 
@@ -222,16 +243,24 @@ export async function createApp() {
   });
 
   app.post("/api/change-password", async (request, reply) => {
+    // Same throttle and bucket as the sign-in: this route checks the current
+    // password with the same expensive hash, so without it a stolen session
+    // became an unlimited password oracle and a way to keep the station busy.
+    const { client, retryAfter } = passwordThrottle(request);
+    if (retryAfter) return sendLockedOut(reply, retryAfter);
+
     const settings = loadSettings();
     if (!(await verifyPassword(request.body?.currentPassword, settings.guiPasswordHash))) {
+      ratelimit.recordFailure(client);
       return reply.code(401).send({ error: "invalid-password" });
     }
+    ratelimit.recordSuccess(client);
     const next = validate.password(request.body?.newPassword);
     saveSettings({ guiPasswordHash: hashPassword(next) });
     // Every other session was created with the old password; drop them all and
     // keep only the one that just proved knowledge of the new one.
     destroyAllSessions();
-    createSession(reply);
+    createSession(request, reply);
     return { ok: true };
   });
 

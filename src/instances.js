@@ -11,7 +11,7 @@
 // registry stays the single source of truth and the client config can always be
 // rebuilt from it.
 
-import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, rmSync, lstatSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 import {
   CONFIG_DIR,
@@ -410,6 +410,40 @@ export function renderAllClientConfigs() {
     }
   }
   return failed;
+}
+
+/**
+ * Bring refresh token files that are readable beyond their owner back to 0600.
+ *
+ * The client writes the token with 0600 itself on every rotation (onedrive.d,
+ * setAttributes(returnSecureFilePermission()), independent of
+ * disable_permission_set), and the station's own writes use 0600 too. This
+ * start-up pass covers files that reached the volume another way: an older
+ * client, a restored appdata backup or a manual copy, all of which land with
+ * the umask mode. The token grants lasting access to the account, so nothing
+ * but its owner needs to read it. Runs inside /config, which only the station
+ * writes, and never follows a symbolic link.
+ * @returns {number} How many token files were tightened.
+ */
+export function tightenTokenModes() {
+  let tightened = 0;
+  for (const instance of listInstances()) {
+    const path = refreshTokenPath(instance);
+    let stats;
+    try {
+      stats = lstatSync(path);
+    } catch {
+      continue;
+    }
+    if (!stats.isFile() || (stats.mode & 0o077) === 0) continue;
+    try {
+      chmodSync(path, 0o600);
+      tightened += 1;
+    } catch (err) {
+      log.warn("cannot restrict refresh token mode", { instance: instance.id, reason: err.message });
+    }
+  }
+  return tightened;
 }
 
 /**
