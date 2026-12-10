@@ -12,6 +12,11 @@ tell which build is running.
 
 ### Added
 
+- **Smoke test before every merge into beta** (job `Smoke` in the security workflow, `smoke/run.sh`,
+  settings in `smoke.json`): the image is built and started twice, fresh and over the volumes the
+  published `:beta` image left behind, with the health probe and a log free of errors. The Hermes
+  release bot merges dependency updates and small fixes into beta on its own only after this job
+  passed, on the pull request and on the last beta build.
 - Client output is also written to disk, per account in
   `/config/instances/<account>/logs/client.log`, rotated at 5 MB with three
   files kept (at most 15 MB per account). Files are `0600`, the directory

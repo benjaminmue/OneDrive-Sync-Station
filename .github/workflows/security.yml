@@ -79,3 +79,32 @@ jobs:
         # high and critical break the build; moderate and low are Dependabot's
         # weekly business, not a reason to block a pull request.
         run: npm audit --audit-level=high
+
+  smoke:
+    name: Smoke
+    # Builds the image and starts it twice with smoke/run.sh: fresh, and over the
+    # volumes the published :beta image left behind (settings in smoke.json). The
+    # Hermes release bot merges into beta on its own only when this job passed,
+    # on the pull request and on the last beta build. Not on a schedule: nothing
+    # new to start there.
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    # the client is compiled from source; the cache of the CI image job usually
+    # makes this minutes, the cap stops a hanging run
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build the image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: onedrive-sync-station:smoke
+          cache-from: type=gha
+
+      - name: Fresh start and upgrade from :beta
+        run: smoke/run.sh onedrive-sync-station:smoke
