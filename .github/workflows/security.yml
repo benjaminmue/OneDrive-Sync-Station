@@ -8,6 +8,9 @@ on:
     branches: [main, beta]
   pull_request:
   workflow_dispatch:
+  # docker-publish.yml calls it as the gate: no image without a passed Smoke,
+  # and :beta is replaced only after Smoke started from the previous one
+  workflow_call:
   schedule:
     # Monday morning: new advisories land against dependencies that have not
     # changed since the last commit. Without this the finding waits for the
@@ -93,17 +96,23 @@ jobs:
     # makes this minutes, the cap stops a hanging run
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build the image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64
           push: false
           load: true
+          pull: true
           tags: onedrive-sync-station:smoke
+          # the cache of the CI image job; the publish build runs without it,
+          # so a changed apt package can still differ (covered by the week on
+          # the Tower before main)
           cache-from: type=gha
 
       - name: Fresh start and upgrade from :beta

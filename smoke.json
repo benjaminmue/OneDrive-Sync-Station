@@ -4,11 +4,19 @@
   "start_seconds": 180,
   "observe_seconds": 60,
   "beta_image": "ghcr.io/benjaminmue/onedrive-sync-station:beta",
-  "volumes": { "/config": "config", "/data": "data" },
-  "fixtures": { "data": "smoke/fixtures/data" },
+  "exec_user": "99:100",
+  "ready_cmd": "onedrive --version",
+  "volumes": {
+    "/config": "config",
+    "/data": "data"
+  },
+  "fixtures": {
+    "data": "smoke/fixtures/data"
+  },
   "log_fail": [
-    "\"level\":\"(error|fatal)\"",
-    "^(Uncaught )?(Error|TypeError|RangeError|SyntaxError|ReferenceError)\\b",
+    "\"level\" *: *\"(error|fatal)\"",
+    "^(uncaught )?(error|typeerror|rangeerror|syntaxerror|referenceerror)\\b",
+    "^ +at .+:[0-9]+:[0-9]+\\)?$",
     "ERR_DLOPEN_FAILED",
     "EACCES",
     "Traceback"
