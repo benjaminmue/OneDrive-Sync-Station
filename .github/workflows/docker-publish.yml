@@ -35,8 +35,16 @@ jobs:
       - run: npm ci
       - run: npm test
 
+  # Secret scan, dependency audit and the Smoke test of the image. Before this
+  # gate a beta push could publish while Smoke was still running or had failed,
+  # and replace :beta before Smoke pulled it as the upgrade source.
+  gate:
+    uses: ./.github/workflows/security.yml
+    permissions:
+      contents: read
+
   build:
-    needs: test
+    needs: [test, gate]
     runs-on: ubuntu-latest
     permissions:
       contents: read
