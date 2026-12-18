@@ -64,26 +64,54 @@ export function hideRoutine(entries) {
   return kept;
 }
 
+/** How long the live filter waits for the verdict before it shows a held line anyway. */
+export const HOLD_MS = 2000;
+
 /**
  * The same rule for lines arriving one at a time. A "Processing:" line is held
- * back until the next line says whether it is routine.
+ * back until the next line says whether it is routine, but at most `holdMs`:
+ * when the client hangs on that item or stops, the next line never comes, and
+ * the last operation is exactly the line worth seeing. A verdict that arrives
+ * after the release is still dropped; the item then shows without it.
  * @template {{line: string}} T
+ * @param {object} [options]
+ * @param {(entry: T) => void} [options.release] Called with a held line once the wait is over.
+ * @param {number} [options.holdMs] Longest wait for the verdict.
+ * @param {{set: (fn: () => void, ms: number) => unknown, clear: (handle: unknown) => void}} [options.timers]
+ *   Timer functions, replaceable in tests.
  * @returns {(entry: T) => T[]} Takes the next entry, returns what to append now.
  */
-export function routineLineFilter() {
+export function routineLineFilter({
+  release = () => {},
+  holdMs = HOLD_MS,
+  timers = { set: setTimeout, clear: clearTimeout },
+} = {}) {
   /** @type {T|null} */
   let held = null;
+  /** @type {unknown} */
+  let timer = null;
+  const hold = (entry) => {
+    held = entry;
+    timer = timers.set(() => {
+      timer = null;
+      if (held !== entry) return;
+      held = null;
+      release(entry);
+    }, holdMs);
+  };
   return (entry) => {
     const out = [];
     if (held) {
       const previous = held;
       held = null;
+      timers.clear(timer);
+      timer = null;
       if (isUnchanged(entry.line)) return out;
       out.push(previous);
     }
     if (isSkipNoise(entry.line) || isIncludeNoise(entry.line) || isUnchanged(entry.line)) return out;
     if (PROCESSING.test(entry.line)) {
-      held = entry;
+      hold(entry);
       return out;
     }
     out.push(entry);

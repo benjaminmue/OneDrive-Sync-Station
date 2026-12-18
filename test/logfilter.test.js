@@ -89,3 +89,66 @@ test("inclusion confirmations are routine, in both filters", () => {
   const filter = routineLineFilter();
   assert.deepEqual(linesOf(sample.flatMap((e) => filter(e))), linesOf(hideRoutine(sample)));
 });
+
+/** Timers driven by hand: `fire()` runs every pending callback, `pending()` counts them. */
+function fakeTimers() {
+  const due = new Map();
+  let next = 0;
+  return {
+    set: (fn, ms) => {
+      next += 1;
+      due.set(next, { fn, ms });
+      return next;
+    },
+    clear: (handle) => due.delete(handle),
+    pending: () => due.size,
+    lastMs: () => [...due.values()].at(-1)?.ms,
+    fire: () => {
+      const list = [...due.values()];
+      due.clear();
+      for (const { fn } of list) fn();
+    },
+  };
+}
+
+test("a held Processing line is released when no verdict follows (client hung or stopped)", () => {
+  const timers = fakeTimers();
+  const released = [];
+  const filter = routineLineFilter({ release: (e) => released.push(e.line), timers });
+
+  assert.deepEqual(linesOf(filter({ ts: "1", line: "Processing: big.mov" })), []);
+  assert.equal(timers.lastMs(), 2000, "default wait 2 s");
+  timers.fire();
+  assert.deepEqual(released, ["Processing: big.mov"], "shown after the wait");
+
+  assert.deepEqual(linesOf(filter({ line: "The file has not changed" })), [], "late verdict still dropped");
+  assert.deepEqual(linesOf(filter({ line: "Sync with Microsoft OneDrive is complete" })), [
+    "Sync with Microsoft OneDrive is complete",
+  ], "nothing released twice");
+});
+
+test("a verdict in time cancels the wait, nothing is released later", () => {
+  const timers = fakeTimers();
+  const released = [];
+  const filter = routineLineFilter({ release: (e) => released.push(e.line), timers, holdMs: 50 });
+
+  filter({ line: "Processing: a.jpg" });
+  assert.equal(timers.lastMs(), 50);
+  filter({ line: "The file has not changed" });
+  assert.equal(timers.pending(), 0, "timer cleared by the verdict");
+
+  filter({ line: "Processing: b.jpg" });
+  assert.deepEqual(linesOf(filter({ line: "The file has changed" })), ["Processing: b.jpg", "The file has changed"]);
+  assert.equal(timers.pending(), 0);
+  timers.fire();
+  assert.deepEqual(released, [], "no release after the pair was decided");
+});
+
+test("the held line keeps its own timestamp when released", () => {
+  const timers = fakeTimers();
+  let got = null;
+  const filter = routineLineFilter({ release: (e) => (got = e), timers });
+  filter({ ts: "2026-12-18 21:30:00", line: "Processing: c.jpg" });
+  timers.fire();
+  assert.equal(got.ts, "2026-12-18 21:30:00");
+});

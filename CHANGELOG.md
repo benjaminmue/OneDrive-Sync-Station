@@ -10,6 +10,10 @@ tell which build is running.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Live log view no longer hides the last operation** while "Hide routine lines" is on. A `Processing:` line was held back until the next line decided whether it was routine; when the client hung on that item or stopped, it never appeared. It now shows after 2 seconds without a verdict.
+
 ## [0.9.0] - 2026-12-20
 
 ### Added
