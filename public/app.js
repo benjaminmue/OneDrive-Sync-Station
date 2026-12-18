@@ -1556,8 +1556,16 @@ async function openLogPanel(card, id) {
     hiddenNote.textContent = hidden ? t("logs.hidden", { n: hidden }) : "";
     pre.scrollTop = pre.scrollHeight;
     // A fresh filter per fill, so the live stream applies the same rule from here on.
-    if (hideBox.checked) liveFilters.set(pre, routineLineFilter());
-    else liveFilters.delete(pre);
+    // A held "Processing:" line shows after a short wait if no verdict follows (client hung or
+    // stopped); only while this filter is still the view's, a refill or toggle replaces it.
+    if (hideBox.checked) {
+      const filter = routineLineFilter({
+        release: (entry) => {
+          if (liveFilters.get(pre) === filter) appendLive(pre, [entry]);
+        },
+      });
+      liveFilters.set(pre, filter);
+    } else liveFilters.delete(pre);
   };
 
   hideBox.addEventListener("change", () => render(lines));
@@ -1591,7 +1599,17 @@ function appendLogLine(payload) {
   // The same rule as the initial fill, so what arrives afterwards matches what
   // is already on screen. The filter may hold a line back, or release two.
   const filter = liveFilters.get(pre);
-  const entries = filter ? filter(payload) : [payload];
+  appendLive(pre, filter ? filter(payload) : [payload]);
+}
+
+/**
+ * Append live entries to a log view and follow them while the user is pinned
+ * to the bottom. A view closed meanwhile is left alone.
+ * @param {HTMLElement} pre The log view.
+ * @param {Array<{ts?: string, line: string}>} entries Entries to append.
+ */
+function appendLive(pre, entries) {
+  if (!pre.isConnected) return;
   for (const entry of entries) appendLogEntry(pre, entry);
   if (pre.dataset.pinned === "1") pre.scrollTop = pre.scrollHeight;
 }
