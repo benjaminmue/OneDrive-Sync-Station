@@ -10,6 +10,8 @@ tell which build is running.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-20
+
 ### Added
 
 - **Smoke test before every merge into beta** (job `Smoke` in the security workflow, `smoke/run.sh`,
@@ -28,6 +30,11 @@ tell which build is running.
   was written after that child started, and an idle or degraded status older
   than three monitor intervals is ignored, because the client leaves the file
   behind when it is killed. The cards refresh every 30 seconds.
+
+### Changed
+
+- The landing page for GitHub Pages (`docs/`) is now on `beta` as well, so `beta`
+  and `main` no longer differ outside a release.
 
 ### Fixed
 
