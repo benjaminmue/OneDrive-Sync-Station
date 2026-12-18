@@ -54,6 +54,17 @@ export class AuthFlowError extends Error {
  */
 const AUTH_CARRIER_ARGS = ["--display-quota"];
 
+/**
+ * Prepended to every sign-in: the client deletes the saved token first.
+ *
+ * Without it a token that is not empty but refused by Microsoft blocks its own
+ * replacement. The client only asks for a sign-in when it has no token; with
+ * one it tries to redeem it, gets HTTP 400 and exits, and the station waits in
+ * vain for an authorisation URL or a device code. A sign-in is only offered
+ * for an account without a usable token, so nothing that works is lost.
+ */
+const REAUTH_ARGS = ["--reauth"];
+
 /** How long to wait for the client to produce the authorisation URL. */
 const URL_WAIT_MS = 60_000;
 
@@ -235,6 +246,7 @@ export async function begin(instance) {
 
   const args = [
     ...baseArgs(instance),
+    ...REAUTH_ARGS,
     "--auth-files",
     `${urlFile}:${responseFile}`,
     ...AUTH_CARRIER_ARGS,
@@ -355,7 +367,7 @@ export async function complete(instance, responseUrl) {
 export async function beginDeviceAuth(instance) {
   await cancel(instance.id);
 
-  const args = [...baseArgs(instance), ...AUTH_CARRIER_ARGS];
+  const args = [...baseArgs(instance), ...REAUTH_ARGS, ...AUTH_CARRIER_ARGS];
   const invocation = clientCommand(args);
   const child = spawn(invocation.command, invocation.args, { stdio: ["ignore", "pipe", "pipe"] });
 

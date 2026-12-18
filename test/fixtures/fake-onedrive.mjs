@@ -10,9 +10,15 @@
 //   FAKE_NO_AUTH_URL=1   no authorisation URL file is ever written
 //   FAKE_MONITOR_EXIT=n  monitor mode exits with code n after a moment
 //   FAKE_DRY_RUN_HOLD_MS=n  a dry run stays alive n ms after printing its folders
-//   FAKE_RESYNC_EXIT=n   exit code for a resync demand (126 default, 78 = v2.5.12)
+//   FAKE_RESYNC_EXIT=n   exit code for a resync demand (78 default, 126 = v2.5.11)
+//   FAKE_SIGNIN_PROMPT=1 monitor mode finds an empty token and waits for a device code
+//   FAKE_PROMPT_NAMED_FILE=1 monitor mode mentions files named after that prompt
+//
+// A refresh token reading "rejected-by-microsoft" stands for a token that is
+// not empty but refused by Microsoft: every command that needs the account
+// fails as the real client does, unless --reauth removed the token first.
 
-import { writeFileSync, existsSync, readFileSync, mkdirSync } from "node:fs";
+import { writeFileSync, existsSync, readFileSync, mkdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 
 const argv = process.argv.slice(2);
@@ -33,13 +39,36 @@ const syncDir = valueOf("--syncdir");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Exit code for "a resync is required": 126 up to client v2.5.11, 78 from
-// v2.5.12. FAKE_RESYNC_EXIT=78 emulates the newer client.
-const RESYNC_EXIT = Number(process.env.FAKE_RESYNC_EXIT || 126);
+// Exit code for "a resync is required": 78 from client v2.5.12, which is the
+// version the image ships, 126 up to v2.5.11. FAKE_RESYNC_EXIT=126 emulates the
+// older client, as after a rollback.
+const RESYNC_EXIT = Number(process.env.FAKE_RESYNC_EXIT || 78);
 
 if (has("--version")) {
-  process.stdout.write("onedrive v2.5.11-fake\n");
+  process.stdout.write("onedrive v2.5.12-fake\n");
   process.exit(0);
+}
+
+// --reauth: the real client deletes the saved token before anything else and
+// then signs in as if there had never been one.
+if (has("--reauth") && confDir) rmSync(join(confDir, "refresh_token"), { force: true });
+
+// Worded as the real client's handleClientUnauthorised() after an HTTP 400 on
+// the token endpoint, followed by its forceExit().
+const tokenFile = confDir ? join(confDir, "refresh_token") : null;
+if (
+  tokenFile &&
+  existsSync(tokenFile) &&
+  readFileSync(tokenFile, "utf8").trim() === "rejected-by-microsoft" &&
+  !has("--display-config") &&
+  !has("--logout")
+) {
+  console.log("");
+  console.log("AADSTS70000: The provided value for the 'refresh_token' is not valid.");
+  console.log("");
+  console.log("ERROR: You will need to issue a --reauth and re-authorise this client to obtain a fresh auth token.");
+  console.log("");
+  process.exit(1);
 }
 
 // The file based sign-in: write the authorisation URL, wait for the response
@@ -137,8 +166,15 @@ if (has("--display-config")) {
   process.exit(0);
 }
 
+// Worded as v2.5.12 reports a clean scope. The command always exits 0, whatever
+// the overall status; the station shows the text as it is.
 if (has("--display-sync-status")) {
-  process.stdout.write("No pending remote changes\n");
+  process.stdout.write(
+    "Synchronization status for the configured sync scope:\n\n" +
+      "Microsoft OneDrive -> Local filesystem\n  No pending remote changes detected.\n\n" +
+      "Local filesystem -> Microsoft OneDrive\n  No pending local changes detected.\n\n" +
+      "Overall status: IN SYNC\n"
+  );
   process.exit(0);
 }
 
@@ -215,8 +251,8 @@ if (has("--sync") && has("--dry-run")) {
 if (has("--monitor")) {
   const exitAfter = Number(process.env.FAKE_MONITOR_EXIT || 0);
 
-  // The real client refuses to run and exits with EXIT_RESYNC_REQUIRED (126 up
-  // to v2.5.11, 78 from v2.5.12, chosen through FAKE_RESYNC_EXIT) when its
+  // The real client refuses to run and exits with EXIT_RESYNC_REQUIRED (78 from
+  // v2.5.12, 126 up to v2.5.11, chosen through FAKE_RESYNC_EXIT) when its
   // configuration changed since the last run, which includes the very
   // first run after a sign-in. A marker file reproduces that: the demand is
   // raised once and satisfied by a start that carries --resync.
@@ -234,7 +270,24 @@ if (has("--monitor")) {
     process.exit(RESYNC_EXIT);
   }
 
+  // An empty refresh token, as seen on real accounts: the client asks for a
+  // device code sign-in and waits for it, printing a line every few seconds.
+  if (process.env.FAKE_SIGNIN_PROMPT === "1") {
+    process.stdout.write(`RefreshToken file exists but is empty: ${join(confDir || ".", "refresh_token")}\n`);
+    process.stdout.write("Please authorise this application by visiting the following URL:\n");
+    process.stdout.write("https://login.microsoft.com/device\n");
+    process.stdout.write("Enter the following code when prompted: FAKE-CODE-456\n");
+    process.on("SIGINT", () => process.exit(130));
+    setInterval(() => process.stdout.write("[14m 59s remaining] Still pending authorisation ...\n"), 200);
+    await new Promise(() => {});
+  }
+
   process.stdout.write(`Starting monitor mode for ${syncDir}\n`);
+  // A file named after the client's own sign-in prompt, as ordinary output.
+  if (process.env.FAKE_PROMPT_NAMED_FILE === "1") {
+    process.stdout.write("Downloading file: Notes/Still pending authorisation ....txt ... done\n");
+    process.stdout.write("Skipping file - excluded by skip_file config: ./[14m 59s remaining] Still pending authorisation ...\n");
+  }
   if (has("--resync")) process.stdout.write("Performing a database resync\n");
 
   // Both directions of an active selection, worded as the real client words

@@ -288,3 +288,70 @@ test("the origin check follows the public host only through a trusted proxy", as
   // Without a trusted proxy the forwarded header is anyone's to set.
   assert.equal((await write(app)).statusCode, 403);
 });
+
+test("wrong current passwords on a password change are throttled like sign-ins", async () => {
+  ratelimit.reset();
+  let sawThrottle = false;
+  for (let i = 0; i < 12; i += 1) {
+    const res = await call("POST", "/api/change-password", {
+      currentPassword: `wrong-${i}`,
+      newPassword: "never-applied",
+    });
+    if (res.statusCode === 429) {
+      sawThrottle = true;
+      assert.ok(Number(res.headers["retry-after"]) > 0);
+      break;
+    }
+    assert.equal(res.statusCode, 401);
+  }
+  assert.ok(sawThrottle, "a stolen session is no unlimited password oracle");
+
+  // One bucket for both routes: switching to the sign-in buys no new attempts.
+  const login = await app.inject({
+    method: "POST",
+    url: "/api/login",
+    payload: { password: "a-different-one" },
+  });
+  assert.equal(login.statusCode, 429);
+  ratelimit.reset();
+});
+
+test("the session cookie is Secure only when the station is reached over HTTPS", async () => {
+  const { createApp } = await import("../src/app.js");
+  const signIn = async (target, headers = {}) => {
+    const res = await target.inject({
+      method: "POST",
+      url: "/api/login",
+      headers,
+      payload: { password: "a-different-one" },
+    });
+    assert.equal(res.statusCode, 200);
+    return res.cookies.find((c) => c.name === "odss_session");
+  };
+
+  // Plain HTTP in the LAN: a Secure cookie would never come back and lock the UI out.
+  assert.ok(!(await signIn(app)).secure);
+  // A forwarded scheme from anyone but a trusted proxy changes nothing.
+  assert.ok(!(await signIn(app, { "x-forwarded-proto": "https" })).secure);
+
+  process.env.TRUSTED_PROXIES = "127.0.0.1";
+  const proxied = await createApp();
+  try {
+    assert.equal((await signIn(proxied, { "x-forwarded-proto": "https" })).secure, true);
+    assert.ok(!(await signIn(proxied, { "x-forwarded-proto": "http" })).secure);
+
+    process.env.COOKIE_SECURE = "false";
+    assert.ok(!(await signIn(proxied, { "x-forwarded-proto": "https" })).secure);
+  } finally {
+    delete process.env.TRUSTED_PROXIES;
+    delete process.env.COOKIE_SECURE;
+    await proxied.close();
+  }
+
+  process.env.COOKIE_SECURE = "true";
+  try {
+    assert.equal((await signIn(app)).secure, true);
+  } finally {
+    delete process.env.COOKIE_SECURE;
+  }
+});

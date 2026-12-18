@@ -203,6 +203,8 @@ in OneDrive. Use **Dry run** first to see what would happen.
 | `TZ` | `Europe/Zurich` | Timezone for the timestamps in the UI |
 | `ADMIN_PASSWORD` | unset | Overwrites the web UI password on start, see below |
 | `FIX_PERMISSIONS` | `true` | Repair ownership drift on start |
+| `TRUSTED_PROXIES` | unset | Address or CIDR of a reverse proxy whose `X-Forwarded-*` headers are trusted. Set it behind a proxy, otherwise the sign-in throttle sees one client and the session cookie never gets `Secure` |
+| `COOKIE_SECURE` | `auto` | `auto` marks the session cookie `Secure` when the request arrived over HTTPS (directly or via a trusted proxy), so plain HTTP in the LAN keeps working; `true` always, for stations reachable only through HTTPS; `false` never |
 
 ### Files over an SMB share
 
@@ -223,10 +225,35 @@ the variable again. The old password is replaced and all sessions are dropped.
   settings.json              web UI password hash, cookie secret
   instances.json             the account registry
   instances/<account>/       client config, sync_list, refresh token, item database
+  instances/<account>/logs/  client output: client.log, .1, .2, rotated at 5 MB
   auth/                      scratch files for a sign-in in progress
 /data
   <account>/                 synced files, nothing else
 ```
+
+### Client version
+
+The image builds the OneDrive client v2.5.12 from source, pinned to its tag
+and commit. A weekly workflow opens an issue when upstream releases a newer
+version. Behaviour of this client version worth knowing:
+
+- **Clock check.** If the server clock is more than 120 seconds off, the client
+  pauses syncing until the clock is right again. The account keeps running and
+  says so in its log. Keep the host on NTP.
+- **First start after the upgrade from 0.7.x.** The client's item database
+  format changed (version 18 to 19). On its first start each account rebuilds
+  the database and compares the local files against OneDrive once, which takes
+  longer than a normal cycle on a large account. No resync is asked for, and
+  files that match OneDrive are not transferred again. Going back to 0.7.x
+  rebuilds it the same way.
+- **Brackets in skip rules are literal.** In `skip_file` and `skip_dir`, the
+  characters `[ ] { } ^ $` now match themselves, so `Photos [2023]` excludes
+  exactly that folder. Earlier versions read them as regular expression syntax.
+- **Status file.** Each account directory holds a `monitor-status.json`
+  written by the client. The account card shows it as one line (syncing, idle
+  or the result of a failed cycle, plus failed items), but only while the file
+  was written by the client process the station is running right now: the
+  client leaves the file behind when it is killed.
 
 ## Security
 
@@ -238,6 +265,13 @@ the variable again. The old password is replaced and all sessions are dropped.
   config file is validated in one place (`src/validate.js`), which also rejects
   the quotes and newlines that would let a value inject extra client settings.
 - Refresh tokens live in `/config` at `0600` and never leave the container.
+  The client writes them that way; a start-up pass restricts token files that
+  arrived with a wider mode (older client, restored backup) back to `0600`. They
+  are plain text, as the client stores them: whoever copies `/config` holds
+  lasting access to the accounts until the sign-in is revoked in Entra ID. Keep
+  appdata backups encrypted and do not share `appdata` over SMB.
+- The password change is throttled together with the sign-in: wrong current
+  passwords count against the same per-address lockout.
 - The station never sees your Microsoft password: you sign in on Microsoft's
   pages and only the resulting authorisation code passes through the UI.
 
@@ -258,9 +292,12 @@ Then:
 2. Test the beta image on a real server.
 3. Open a pull request from `beta` to `main` and merge it.
 4. Tag the merge commit on `main` with `vX.Y.Z`. That publishes `:latest`,
-   `:X.Y.Z` and `:X.Y`.
+   `:X.Y.Z` and `:X.Y`, and then creates the GitHub release with the version's
+   `CHANGELOG.md` section as notes, marked Latest.
 
-The publish workflow runs the tests first and refuses to build if they fail.
+The publish workflow runs the tests first and refuses to build if they fail. A
+tag without a matching `## [X.Y.Z]` section in the changelog fails the release
+step, so write the changelog entry before tagging.
 
 ## Development
 
@@ -282,6 +319,7 @@ Microsoft account or a container.
 | `src/server.js` | Process entry: startup, shutdown, password recovery |
 | `src/instances.js` | Account registry, directory layout, client config rendering |
 | `src/supervisor.js` | Child process lifecycle, restart backoff, log buffers |
+| `src/monitorstatus.js` | The client's `monitor-status.json`, checked against the running process |
 | `src/authflow.js` | File based Microsoft sign-in handshake |
 | `src/onedrive.js` | Client command wrapper and output parsing |
 | `src/synclist.js` | Folder selection file |
@@ -289,6 +327,7 @@ Microsoft account or a container.
 | `src/discovery.js` | Folder listing runs: Graph first, a client dry run as fallback |
 | `src/foldertree.js` | Folder list, merged from every source that knows one |
 | `src/validate.js` | All input validation |
+| `src/logfile.js` | Client output on disk, rotated by size |
 
 ## Known gaps
 
@@ -299,8 +338,6 @@ Honest list of what is missing or rough, rather than finding out the hard way:
 - **Folders inside shared folders are not listed.** A folder shared into the
   account appears in the list and can be selected, its subfolders live on the
   owner's drive and have to be added as rules by hand.
-- **No log rotation.** The client's output is held in memory per account and
-  capped by line count, but nothing is written to disk in a rotated form yet.
 - **One pair of eyes.** No independent review has happened yet.
 
 ## Credits

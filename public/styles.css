@@ -392,6 +392,14 @@ button.primary.active { background: var(--accent); color: #fff; }
   overflow-wrap: anywhere;
 }
 
+/* The client's own status line, from monitor-status.json. */
+.acc-monitor {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.acc-monitor.warn { color: var(--warn); }
+
 /* Failure note: visible without opening anything. */
 .acc-alert {
   margin: 10px 0 0;

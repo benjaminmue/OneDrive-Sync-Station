@@ -18,6 +18,8 @@
 
 "use strict";
 
+import { hideRoutine, routineLineFilter } from "./logfilter.js";
+
 // --- Strings ----------------------------------------------------------------
 
 /**
@@ -90,6 +92,7 @@ export const en = {
   "type.sharepointLong": "SharePoint library",
 
   "status.notSignedIn": "Not signed in",
+  "status.signInRequired": "Sign-in required",
   "status.running": "Running",
   "status.starting": "Starting…",
   "status.retrying": "Failing",
@@ -100,10 +103,20 @@ export const en = {
   "status.resyncQueued": "resync queued",
   "status.exitCode": "exit code {code}",
   "status.exitSignal": "signal {signal}",
+  "monitor.starting": "Client is starting up",
+  "monitor.syncing": "Syncing, cycle started {ago} ago",
+  "monitor.syncingNow": "Syncing",
+  "monitor.idle": "Idle, last successful sync {ago} ago",
+  "monitor.idleNever": "Idle, no successful sync yet",
+  "monitor.degraded": "Last cycle {ago} ago ended with: {result}",
+  "monitor.failures": "Failed items in the last cycle: {download} download, {upload} upload",
+  "monitor.unreachable": "Microsoft is not reachable",
   "account.failingAlert":
     "The sync client keeps exiting right after start ({n} attempts, last {exit}). " +
     "It is retried automatically with increasing delay, check the log.",
   "account.stoppedAfterExit": "Last run ended with {exit}. Check the log before starting again.",
+  "account.signInRequiredAlert":
+    "The sync client has no valid sign-in for this account and was stopped. Sign in again to resume syncing.",
 
   "action.start": "Start",
   "start.noSelectionConfirm":
@@ -202,13 +215,14 @@ export const en = {
   "logs.hint": "Streams live while the sync client runs. Scroll up to pause following.",
   "logs.empty": "No log lines yet.",
   "logs.jump": "Jump to latest",
-  "logs.hideSkips": "Hide skipped paths",
-  "logs.hideSkipsHint":
-    "A sync with a folder selection reports every remote item it leaves alone. " +
-    "That is normal, and on a large account it buries everything else, so those " +
-    "lines are hidden by default. Files on this server that are being left " +
-    "behind are never hidden.",
-  "logs.hidden": "{n} skipped-path lines hidden",
+  "logs.hideRoutine": "Hide routine lines",
+  "logs.hideRoutineHint":
+    "A sync with a folder selection reports every remote item it leaves alone " +
+    "and every item it includes, and each check of the local data confirms every unchanged file and folder " +
+    "on two lines. That is normal, and on a large account it buries everything " +
+    "else, so those lines are hidden by default. Files on this server that are " +
+    "being left behind, and items that did change, are never hidden.",
+  "logs.hidden": "{n} routine lines hidden",
   "logs.label": "Log of {name}",
 
   "picker.title": "Your folders",
@@ -824,6 +838,11 @@ function statusFor(instance) {
   if (!instance.authenticated) {
     return { cls: "warn", label: t("status.notSignedIn"), alert: null };
   }
+  // The token file is there, but the client refused it and asked for a new
+  // sign-in. Without this the card read "Running" while nothing synced.
+  if (rt.signInRequired) {
+    return { cls: "warn", label: t("status.signInRequired"), alert: t("account.signInRequiredAlert") };
+  }
   if (instance.discovering) {
     return { cls: "busy", label: t("status.discovering"), alert: null, busy: true };
   }
@@ -866,6 +885,53 @@ function statusFor(instance) {
 // --- Card summary -----------------------------------------------------------
 
 /**
+ * One line from the client's own status file: what the running client is doing
+ * and how its last cycle went. The server only passes the file on when it
+ * belongs to the running process, so null simply means there is nothing to say.
+ * @param {object|null} monitor The instance's monitor status.
+ * @returns {HTMLElement|null} The line, or null.
+ */
+function monitorLine(monitor) {
+  if (!monitor) return null;
+  const ago = (ms) => formatDuration(Date.now() - ms);
+  const parts = [];
+  let warn = false;
+  if (monitor.state === "syncing") {
+    parts.push(
+      monitor.cycleStartedAt
+        ? t("monitor.syncing", { ago: ago(monitor.cycleStartedAt) })
+        : t("monitor.syncingNow")
+    );
+  } else if (monitor.state === "idle") {
+    parts.push(
+      monitor.lastSuccessAt
+        ? t("monitor.idle", { ago: ago(monitor.lastSuccessAt) })
+        : t("monitor.idleNever")
+    );
+  } else if (monitor.state === "degraded" && monitor.lastCycle) {
+    warn = true;
+    parts.push(
+      t("monitor.degraded", {
+        ago: ago(monitor.lastCycle.completedAt),
+        result: monitor.lastCycle.result.replaceAll("_", " "),
+      })
+    );
+  } else {
+    parts.push(t("monitor.starting"));
+  }
+  if (monitor.reachable === false) {
+    warn = true;
+    parts.push(t("monitor.unreachable"));
+  }
+  const { download, upload } = monitor.failures;
+  if (download || upload) {
+    warn = true;
+    parts.push(t("monitor.failures", { download, upload }));
+  }
+  return el("p", { text: parts.join(" · "), className: `acc-monitor${warn ? " warn" : ""}` });
+}
+
+/**
  * Rebuild the summary region of a card from the latest instance record.
  * Never touches the panels region (see the rendering model note on top).
  * @param {{root: HTMLElement, summary: HTMLElement, open: string|null}} card Card handle.
@@ -903,6 +969,9 @@ function updateSummary(card, instance) {
   }
   summary.append(meta);
 
+  const monitor = monitorLine(instance.monitor);
+  if (monitor) summary.append(monitor);
+
   // Failure states must be visible without opening anything.
   if (status.alert) {
     summary.append(el("p", { text: status.alert, className: "acc-alert", attrs: { role: "alert" } }));
@@ -936,7 +1005,7 @@ function updateSummary(card, instance) {
   // Action row. The primary slot depends on the account state; the disclosure
   // toggles are always there so logs and folders stay reachable in any state.
   const actions = el("div", { className: "acc-actions" });
-  if (!instance.authenticated) {
+  if (!instance.authenticated || instance.runtime.signInRequired) {
     actions.append(
       toggleButton(card, "signin", t("action.signIn"), "primary", () => openSignInPanel(card, instance.id))
     );
@@ -1419,19 +1488,11 @@ const LOG_KEEP = 2000;
  * @param {string} id Instance id.
  */
 /**
- * Whether a log line is a remote item the folder selection deliberately skips.
- *
- * These dominate every sync that uses a selection: one line per excluded item,
- * repeated on each run, well over a hundred on a modest account. They are
- * correct and almost never interesting. Lines about local files being left
- * behind are deliberately not matched, because those are the ones that matter.
- *
- * @param {string} line A log line.
- * @returns {boolean} True when the line is skip noise.
+ * The live filter of each open log view, absent while everything is shown. Kept
+ * per view because the filter holds a line back until the next one arrives.
+ * @type {WeakMap<HTMLElement, ReturnType<typeof routineLineFilter>>}
  */
-function isSkipNoise(line) {
-  return line.includes("Skipping path - ");
-}
+const liveFilters = new WeakMap();
 
 async function openLogPanel(card, id) {
   const name = model.get(id)?.name || id;
@@ -1463,16 +1524,16 @@ async function openLogPanel(card, id) {
     el("p", { text: t("logs.hint"), className: "hint" }),
     el("div", { className: "log-wrap" }, pre, jump)
   );
-  const hideBox = el("input", { attrs: { type: "checkbox", id: `hide-skips-${id}` } });
+  const hideBox = el("input", { attrs: { type: "checkbox", id: `hide-routine-${id}` } });
   hideBox.checked = true;
   const hiddenNote = el("p", { className: "hint" });
 
   panel.append(
     el(
       "label",
-      { className: "check", attrs: { for: `hide-skips-${id}`, title: t("logs.hideSkipsHint") } },
+      { className: "check", attrs: { for: `hide-routine-${id}`, title: t("logs.hideRoutineHint") } },
       hideBox,
-      el("span", { text: t("logs.hideSkips") })
+      el("span", { text: t("logs.hideRoutine") })
     ),
     hiddenNote
   );
@@ -1486,22 +1547,20 @@ async function openLogPanel(card, id) {
    * @param {Array<{ts: string, line: string}>} entries Buffered log lines.
    */
   const render = (entries) => {
-    const visible = hideBox.checked ? entries.filter((e) => !isSkipNoise(e.line)) : entries;
+    const visible = hideBox.checked ? hideRoutine(entries) : entries;
     pre.textContent = visible.length
       ? visible.map((entry) => `${entry.ts}  ${entry.line}`).join("\n")
       : t("logs.empty");
     pre.dataset.count = String(visible.length);
-    const skipped = entries.length - visible.length;
-    hiddenNote.textContent = skipped ? t("logs.hidden", { n: skipped }) : "";
+    const hidden = entries.length - visible.length;
+    hiddenNote.textContent = hidden ? t("logs.hidden", { n: hidden }) : "";
     pre.scrollTop = pre.scrollHeight;
+    // A fresh filter per fill, so the live stream applies the same rule from here on.
+    if (hideBox.checked) liveFilters.set(pre, routineLineFilter());
+    else liveFilters.delete(pre);
   };
 
-  // Recorded on the element so the live stream applies the same rule.
-  pre.dataset.filter = "1";
-  hideBox.addEventListener("change", () => {
-    pre.dataset.filter = hideBox.checked ? "1" : "0";
-    render(lines);
-  });
+  hideBox.addEventListener("change", () => render(lines));
   render(lines);
 }
 
@@ -1530,13 +1589,24 @@ function appendLogLine(payload) {
   const pre = document.querySelector(`pre.log-view[data-instance="${CSS.escape(payload.id)}"]`);
   if (!pre) return;
   // The same rule as the initial fill, so what arrives afterwards matches what
-  // is already on screen.
-  if (pre.dataset.filter === "1" && isSkipNoise(payload.line)) return;
+  // is already on screen. The filter may hold a line back, or release two.
+  const filter = liveFilters.get(pre);
+  const entries = filter ? filter(payload) : [payload];
+  for (const entry of entries) appendLogEntry(pre, entry);
+  if (pre.dataset.pinned === "1") pre.scrollTop = pre.scrollHeight;
+}
+
+/**
+ * Append one line to a log view, keeping it bounded.
+ * @param {HTMLElement} pre The log view.
+ * @param {{ts?: string, line: string}} entry The line and its stamp.
+ */
+function appendLogEntry(pre, entry) {
   const count = Number(pre.dataset.count || "0");
   // The station stamps each line in the container's timezone, the same stamp
   // the buffered log carries, so live and fetched lines line up. The local
   // fallback only matters if an older station omits it.
-  const line = `${payload.ts || logTimestamp()}  ${payload.line.trimEnd()}`;
+  const line = `${entry.ts || logTimestamp()}  ${entry.line.trimEnd()}`;
   if (count === 0) {
     pre.textContent = line; // replaces the "no lines yet" placeholder
   } else {
@@ -1550,7 +1620,6 @@ function appendLogLine(payload) {
     next = LOG_KEEP;
   }
   pre.dataset.count = String(next);
-  if (pre.dataset.pinned === "1") pre.scrollTop = pre.scrollHeight;
 }
 
 // --- Folders (sync_list) panel ----------------------------------------------
@@ -2394,6 +2463,12 @@ function initAuthForms() {
 /** @type {EventSource|null} */
 let eventSource = null;
 
+/** How often the cards are refreshed without an event. */
+const PERIODIC_REFRESH_MS = 30_000;
+
+/** @type {ReturnType<typeof setInterval>|null} */
+let periodicRefresh = null;
+
 /**
  * Subscribe to server-sent events: log lines feed open log panels, state
  * changes trigger a (debounced) summary refresh. Started when the main view
@@ -2411,6 +2486,9 @@ function startEventStream() {
   eventSource.addEventListener("error", () => setLiveState(false)); // EventSource reconnects on its own
   eventSource.addEventListener("log", (event) => appendLogLine(JSON.parse(event.data)));
   eventSource.addEventListener("state", () => scheduleRefresh());
+  // The client's status file changes with every sync cycle, which raises no
+  // event here, and the uptime on the pill keeps counting as well.
+  periodicRefresh = setInterval(scheduleRefresh, PERIODIC_REFRESH_MS);
 
   // A finished discovery is what fills the folder list. Without reacting to it,
   // the panel keeps saying "no list yet" until someone thinks to press reload.
@@ -2429,6 +2507,8 @@ function stopEventStream() {
     eventSource.close();
     eventSource = null;
   }
+  clearInterval(periodicRefresh);
+  periodicRefresh = null;
   $("live").hidden = true;
 }
 

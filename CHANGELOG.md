@@ -8,6 +8,115 @@ Every published image carries a version. The header of the web UI shows it
 together with the commit the image was built from, so it is always possible to
 tell which build is running.
 
+## [Unreleased]
+
+## [0.9.0] - 2026-12-20
+
+### Added
+
+- **Smoke test before every merge into beta** (job `Smoke` in the security workflow, `smoke/run.sh`,
+  settings in `smoke.json`): the image is built and started twice, fresh and over the volumes the
+  published `:beta` image left behind, with the health probe and a log free of errors. The Hermes
+  release bot merges dependency updates and small fixes into beta on its own only after this job
+  passed, on the pull request and on the last beta build.
+- Client output is also written to disk, per account in
+  `/config/instances/<account>/logs/client.log`, rotated at 5 MB with three
+  files kept (at most 15 MB per account). Files are `0600`, the directory
+  `0700`. The log view in the UI still reads the in-memory buffer.
+- The account card shows what the running client reports in its
+  `monitor-status.json`: syncing, idle with the time of the last successful
+  sync, or the result of a failed cycle, plus failed downloads and uploads.
+  The file is only used when its pid is the station's own child process and it
+  was written after that child started, and an idle or degraded status older
+  than three monitor intervals is ignored, because the client leaves the file
+  behind when it is killed. The cards refresh every 30 seconds.
+
+### Changed
+
+- The landing page for GitHub Pages (`docs/`) is now on `beta` as well, so `beta`
+  and `main` no longer differ outside a release.
+
+### Fixed
+
+- An account whose refresh token is not empty but refused by Microsoft is
+  stopped and shown as "Sign-in required" instead of restarting into the same
+  refusal. The client reports such a token with a `--reauth` error and exits,
+  which the station did not recognise.
+- Signing in again works for such an account. Every sign-in now passes
+  `--reauth`, so the client discards the old token and asks for a new sign-in
+  instead of redeeming the refused one and exiting before it offers a link or
+  a code.
+- "Hide routine lines" also hides the client's "Including file" and
+  "Including path ... included by sync_list config" confirmations.
+
+### Security
+
+- The session cookie carries `Secure` when the station is reached over HTTPS,
+  directly or through a proxy named in `TRUSTED_PROXIES`. New variable
+  `COOKIE_SECURE` (`auto` by default, `true`, `false`); plain HTTP in the LAN
+  is unaffected.
+- `/api/change-password` is throttled with the same per-address lockout as the
+  sign-in, sharing its bucket.
+- Refresh token files with a mode wider than `0600` are restricted on start.
+- Runtime image runs `apt-get upgrade`, base images are pinned by digest, and
+  published images are built without cache. CI scans the image with Trivy
+  (HIGH and CRITICAL with a fix fail the build).
+- GitHub Actions pinned to commit SHAs, gitleaks download verified by SHA-256.
+
+## [0.8.3] - 2026-11-26
+
+### Changed
+
+- Runtime image on Node 26 (`node:26-trixie-slim`).
+- fastify 5.12.8, @fastify/cookie 11.1.5, @fastify/static 10.1.12 (pulls minimatch 11 and glob 14).
+
+## [0.8.2] - 2026-10-26
+
+### Changed
+
+- The log view hides the client's routine confirmations as well: each check of
+  the local data prints every unchanged file and folder as a "Processing:" line
+  followed by "has not changed", which on a photo library ran to thousands of
+  lines per cycle. Only such pairs are hidden; an item that changed keeps both
+  lines. The switch, now "Hide routine lines", still covers skipped remote
+  paths and is on by default.
+
+## [0.8.1] - 2026-10-26
+
+### Fixed
+
+- An account whose sync client asks for a new Microsoft sign-in is no longer
+  shown as running. The client waited fifteen minutes for a device code that
+  nobody in the container sees, exited and was started into the same wait
+  again. The station now stops it, says so in the log and shows the account as
+  "Sign-in required" with the sign-in button.
+- An empty refresh token file no longer counts as signed in. Such an account
+  started anyway, and opening its folder list fell back to a dry run whose
+  restart carried `--resync`. It is now shown as not signed in, does not start,
+  and the folder list is refused until it is signed in again.
+
+## [0.8.0] - 2026-10-25
+
+### Changed
+
+- The OneDrive client is now v2.5.12 (pinned to commit `abbb800`). The
+  station was prepared for it in 0.7.3 and grants its resync demand, which now
+  exits with 78 instead of 126; 126 is still accepted.
+- On the first start after the upgrade each account rebuilds the client's item
+  database (format 18 to 19) and compares its files against OneDrive once. No
+  resync is asked for. Going back to 0.7.x rebuilds it the same way.
+- The client pauses syncing while the server clock is more than 120 seconds
+  off and resumes by itself once it is right again.
+- In `skip_file` and `skip_dir`, the characters `[ ] { } ^ $` now match
+  literally instead of as regular expression syntax.
+- The sync status in the Tools tab shows the client's new report, which covers
+  both directions and ends with an overall status.
+
+### Added
+
+- A weekly workflow opens an issue when a newer client release is out. The
+  client pin is a build argument, which Dependabot does not track.
+
 ## [0.7.5] - 2026-10-25
 
 ### Security

@@ -8,13 +8,15 @@
 # the client is linked against that distribution's libphobos, libcurl and
 # sqlite, so the runtime has to be the same release for the ABI to match.
 
-ARG ONEDRIVE_VERSION=v2.5.11
+ARG ONEDRIVE_VERSION=v2.5.12
 # The commit the tag pointed at when it was pinned. A git tag can be moved, so
 # the tag alone does not make the build reproducible; the checkout is verified
 # against this commit and the build fails if upstream ever re-points it.
-ARG ONEDRIVE_COMMIT=0b7299adb170d789d27d517963bc65fb04e0bd63
+ARG ONEDRIVE_COMMIT=abbb800775e61508fb6283dfd87cf81d8c2b1f37
 
-FROM debian:trixie AS client-build
+# Base images by digest: a tag can be re-pointed, a digest cannot. Dependabot
+# (docker, target beta) proposes the new digest when the tag moves.
+FROM debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2 AS client-build
 ARG ONEDRIVE_VERSION
 ARG ONEDRIVE_COMMIT
 
@@ -47,7 +49,7 @@ RUN git clone --depth 1 --branch "${ONEDRIVE_VERSION}" \
   && make \
   && make install
 
-FROM node:24-trixie-slim
+FROM node:26-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS runtime
 ARG ONEDRIVE_VERSION
 
 # Stamped into the image so a running container can say which build it is. The
@@ -62,8 +64,11 @@ ENV BUILD_REF=${BUILD_REF} \
 WORKDIR /app
 
 # Runtime libraries of the client plus gosu, used by the entrypoint to drop from
-# root to PUID:PGID once ownership has been fixed.
+# root to PUID:PGID once ownership has been fixed. The upgrade pulls in Debian
+# security fixes published after the base image was built (libzstd1 HIGH in
+# November 2026), which the base digest alone would freeze.
 RUN apt-get update \
+  && apt-get upgrade -y --no-install-recommends \
   && apt-get install -y --no-install-recommends \
        ca-certificates \
        gosu \
