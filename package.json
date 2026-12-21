@@ -23,8 +23,8 @@
     "url": "git+https://github.com/benjaminmue/OneDrive-Sync-Station.git"
   },
   "dependencies": {
-    "@fastify/cookie": "^11.1.5",
+    "@fastify/cookie": "^11.1.6",
     "@fastify/static": "^11.0.0",
-    "fastify": "^5.12.8"
+    "fastify": "^5.12.10"
   }
 }
