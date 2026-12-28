@@ -16,7 +16,7 @@ ARG ONEDRIVE_COMMIT=abbb800775e61508fb6283dfd87cf81d8c2b1f37
 
 # Base images by digest: a tag can be re-pointed, a digest cannot. Dependabot
 # (docker, target beta) proposes the new digest when the tag moves.
-FROM debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2 AS client-build
+FROM debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c AS client-build
 ARG ONEDRIVE_VERSION
 ARG ONEDRIVE_COMMIT
 
